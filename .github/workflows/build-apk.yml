@@ -1,9 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [ main ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,47 +12,53 @@ jobs:
           node-version: 20
       - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: 17
-
-      - name: Install deps
-        run: npm install
-
-      - name: Add Android
+      - name: Accept Android licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+      - name: Put the game in www
         run: |
-          npx cap add android || true
+          mkdir -p www
+          cp index.html www/index.html
+      - name: Install Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@6
+          npm install @capacitor/cli@6
+          npm install @capacitor/android@6
+          ls node_modules/@capacitor
+          echo '{"appId":"com.kingpro.game","appName":"King Pro","webDir":"www"}' > capacitor.config.json
+      - name: Create Android project
+        run: |
+          npx cap add android
           npx cap sync android
-
       - name: Make App Icon from icon.png
         run: |
-          python3 -c "
+          pip install Pillow -q
+          python3 << 'PY'
           from PIL import Image
           import os
           img = Image.open('icon.png').convert('RGB')
-          sizes = {
-            'mipmap-mdpi': 48,
-            'mipmap-hdpi': 72,
-            'mipmap-xhdpi': 96,
-            'mipmap-xxhdpi': 144,
-            'mipmap-xxxhdpi': 192,
-          }
+          sizes = {'mipmap-mdpi':48,'mipmap-hdpi':72,'mipmap-xhdpi':96,'mipmap-xxhdpi':144,'mipmap-xxxhdpi':192}
           base = 'android/app/src/main/res'
           for folder, size in sizes.items():
-              path = os.path.join(base, folder)
-              os.makedirs(path, exist_ok=True)
-              img.resize((size, size)).save(os.path.join(path, 'ic_launcher.png'))
-              img.resize((size, size)).save(os.path.join(path, 'ic_launcher_round.png'))
+              p = os.path.join(base, folder)
+              os.makedirs(p, exist_ok=True)
+              img.resize((size, size)).save(os.path.join(p, 'ic_launcher.png'))
+              img.resize((size, size)).save(os.path.join(p, 'ic_launcher_round.png'))
           print('Icon done')
-          "
-
-      - name: Build APK
+          PY
+      - name: Portrait and vibration
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n <uses-permission android:name="android.permission.VIBRATE" />#' $M
+          sed -i 's#android:name=".MainActivity"#android:name=".MainActivity" android:screenOrientation="portrait"#' $M
+      - name: Build debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
           name: King-Pro-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
